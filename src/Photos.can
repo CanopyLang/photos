@@ -1,0 +1,169 @@
+module Photos exposing
+    ( PhotoHandle, handleToInt
+    , pick, release
+    , bitmap, bitmapHandle
+    )
+
+{-| Pick a photo from the device gallery — the `canopy/photos` capability.
+
+Built on `canopy/native`'s `Native.Module`, this package opens the **Android Photo Picker**
+(`ActivityResultContracts.PickVisualMedia`, the modern privacy-preserving gallery that needs
+no storage permission), lets the user choose one image, then decodes + **downsamples it
+host-side to a megapixel budget** into the native `BlobRegistry` — exactly the discipline
+`canopy/image` uses for `decode`. A 12-megapixel scan is ~48 MB decoded; round-tripping that
+through Hermes as base64 JSON would OOM, so **pixels never cross the ABI**: they live in the
+native registry and only an opaque integer `PhotoHandle` crosses into Canopy.
+
+`pick` is a one-shot async `Cmd` — a `Task` over `Native.Module.call "Photos"`, exactly like
+`Echo.send` and `Image.decode`. There is no `subscription` (the picker resolves once), so this
+is an ordinary module, not an `effect module`. The host module is
+`com.canopyhost.modules.PhotosModule` (Android, driving the Photo Picker via an
+`ActivityResultLauncher` registered in `MainActivity`) / the iOS `Photos` `NativeModule`
+(`PHPickerViewController`).
+
+The `PhotoHandle` it yields is the same opaque-handle shape `canopy/image` mints, so it flows
+straight into any blob consumer — render it with `Photos.bitmap`, or hand `handleToInt` to
+`Image.encodeToFile` / a `RestoreEngine.process` that reads the same blob.
+
+    import Photos
+    import Native.Module as NM
+
+    type Msg
+        = Picked (Result NM.Error Photos.PhotoHandle)
+
+    update msg model =
+        case msg of
+            ChosePhotoTapped ->
+                ( model, Photos.pick Picked )
+
+            Picked (Ok handle) ->
+                ( { model | photo = Just handle }, Cmd.none )
+
+            Picked (Err _) ->
+                -- the user dismissed the picker, or no picker was available
+                ( model, Cmd.none )
+
+    view model =
+        case model.photo of
+            Just handle ->
+                Photos.bitmap [ A.width 320, A.height 240 ] handle
+
+            Nothing ->
+                ...
+
+# Handles
+@docs PhotoHandle, handleToInt
+
+# Operations
+@docs pick, release
+
+# Display
+@docs bitmap, bitmapHandle
+
+-}
+
+import Json.Decode as Decode
+import Json.Encode as Encode
+import Native.Module as NM
+import Task
+import VirtualDom
+
+
+
+-- HANDLES
+
+
+{-| An opaque reference to a picked, decoded photo living in the `canopy/native`
+`BlobRegistry`. Identical in shape to `Image.ImageHandle`: an int handle plus the decoded
+pixel dimensions the host reported (so layout code can size a `bitmap` view without another
+native round-trip).
+
+The constructor is NOT exposed — a handle is only ever minted by `pick`, so it cannot name a
+blob that does not exist. Release it with `release` when you are done (manual refcounting; the
+GC never sees the pixels). A handle consumed by two views must be released twice.
+-}
+type PhotoHandle
+    = PhotoHandle Int Int Int
+
+
+{-| The raw integer behind a handle — for passing it into another capability's `argsJson`
+(e.g. `Image.encodeToFile` to save the picked photo, or a `RestoreEngine.process` that
+consumes the same blob handle). -}
+handleToInt : PhotoHandle -> Int
+handleToInt (PhotoHandle h _ _) =
+    h
+
+
+
+-- DECODERS (internal)
+
+
+{-| The fixed producer result shape, identical to `canopy/image`'s `handleDecoder`:
+`{"image":<handle>,"width":<int>,"height":<int>}`. -}
+handleDecoder : Decode.Decoder PhotoHandle
+handleDecoder =
+    Decode.map3 PhotoHandle
+        (Decode.field "image" Decode.int)
+        (Decode.field "width" Decode.int)
+        (Decode.field "height" Decode.int)
+
+
+
+-- OPERATIONS
+
+
+{-| Open the device gallery (Android Photo Picker / iOS `PHPickerViewController`), let the
+user pick one image, and resolve with a `PhotoHandle` for the decoded + downsampled photo.
+
+If the user dismisses the picker without choosing, the `Task` fails with
+`Native.Module.Rejected` (code `"cancelled"`-style); callers usually treat that as a no-op.
+
+    Photos.pick Picked
+
+-}
+pick : (Result NM.Error PhotoHandle -> msg) -> Cmd msg
+pick toMsg =
+    NM.call "Photos" "pick" (Encode.object []) handleDecoder
+        |> Task.attempt toMsg
+
+
+{-| Release one reference on a picked handle, freeing the native pixels at zero. The outcome
+is delivered to `toMsg` (almost always discarded with a no-op `msg`); release is best-effort
+and idempotent host-side. Forgetting to call this leaks native memory the GC cannot reclaim.
+
+    update msg model =
+        case msg of
+            DiscardedPhoto handle ->
+                ( model, Photos.release handle (always Ignored) )
+
+-}
+release : PhotoHandle -> (Result NM.Error () -> msg) -> Cmd msg
+release (PhotoHandle h _ _) toMsg =
+    NM.call "Photos" "release" (Encode.object [ ( "image", Encode.int h ) ]) (Decode.succeed ())
+        |> Task.attempt toMsg
+
+
+
+-- DISPLAY
+
+
+{-| A native view that draws a `PhotoHandle` directly — zero-copy: the host reads the same
+blob the registry already holds (no `file://` round-trip, no re-decode). Maps to the shared
+`CanopyBitmap` component (an `ImageView` on Android); the handle is passed as the
+`bitmapHandle` prop. Size it with the usual `Native.Attributes` (width/height/flex). When the
+handle changes, a single targeted `updateProps` swaps the bitmap.
+
+    Photos.bitmap [ A.width 320, A.height 240, A.borderRadius 12 ] handle
+
+-}
+bitmap : List (VirtualDom.Attribute msg) -> PhotoHandle -> VirtualDom.Node msg
+bitmap attrs handle =
+    VirtualDom.node "CanopyBitmap" (bitmapHandle handle :: attrs) []
+
+
+{-| The `bitmapHandle` prop, for composing a `CanopyBitmap` by hand. Encodes the handle's int
+so the host can `nativeBlobGetBitmap` it. This is the SAME prop `canopy/image`'s `bitmap`
+emits, so a `PhotoHandle` and an `Image.ImageHandle` render through one host code path. -}
+bitmapHandle : PhotoHandle -> VirtualDom.Attribute msg
+bitmapHandle (PhotoHandle h _ _) =
+    VirtualDom.property "bitmapHandle" (Encode.int h)

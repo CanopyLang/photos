@@ -1,0 +1,20 @@
+{
+    "type": "package",
+    "name": "canopy/photos",
+    "summary": "Pick a photo from the device gallery via the Android Photo Picker, decoded + downsampled natively into the canopy/native blob registry — only an opaque image handle crosses into Canopy",
+    "license": "BSD-3-Clause",
+    "version": "1.0.0",
+    "exposed-modules": [
+        "Photos"
+    ],
+    "canopy-version": "0.19.0 <= v < 0.20.0",
+    "dependencies": {
+        "canopy/core": "1.0.0 <= v < 2.0.0",
+        "canopy/json": "1.0.0 <= v < 2.0.0",
+        "canopy/native": "0.1.0 <= v < 1.0.0",
+        "canopy/virtual-dom": "1.0.0 <= v < 2.0.0"
+    },
+    "test-dependencies": {
+        "canopy/test": "1.0.0 <= v < 3.0.0"
+    }
+}
