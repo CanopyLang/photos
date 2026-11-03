@@ -2,7 +2,7 @@
 //
 // IMPORTANT: src/Photos.can does NOT `foreign import` this file. Every native call it makes
 // goes through `Native.Module` (canopy/native's external/native-module.js): the generic
-// __canopy_call ABI, module "Photos", methods pick/release. The REAL work lives in the host
+// __canopy_call ABI, module "Photos", methods pick/pickMultiple/release. The REAL work lives in the host
 // module:
 //   • Android: com.canopyhost.modules.PhotosModule  (Photo Picker via an ActivityResultLauncher
 //              registered in MainActivity; on result, decode the content:// uri downsampled
@@ -21,6 +21,9 @@
 //   pick     args {}              -> {image:<handle>, width, height}   (one picked photo,
 //                                     decoded + downsampled into the blob registry)
 //                                  -> err {code:"cancelled"}            (user dismissed picker)
+//   pickMultiple args {}          -> {images:[{image:<handle>, width, height}, …]}  (batch;
+//                                     each entry decoded like `pick`, refcount 1 each)
+//                                  -> err {code:"cancelled"}            (dismissed / empty selection)
 //   release  args {image:<handle>} -> null
 // Binary NEVER appears here: only int handles + JSON. A handle names a Blob in the native
 // BlobRegistry (canopy/native host/shared/cpp/CanopyBlobs.h). The result shape is the FIXED
@@ -54,6 +57,18 @@ function _Photos_installMock(bus) {
                     }
                     var h = put(1024, 768);
                     return resolve('', JSON.stringify({ image: h, width: 1024, height: 768 }));
+                }
+                case 'pickMultiple': {
+                    // Mock "picks" bus.photosPickCount images (default 3), all 1024x768.
+                    if (bus.photosPickerCancels) {
+                        return resolve(JSON.stringify({ code: 'cancelled', message: 'picker dismissed' }), '');
+                    }
+                    var n = typeof bus.photosPickCount === 'number' ? bus.photosPickCount : 3;
+                    var images = [];
+                    for (var i = 0; i < n; i++) {
+                        images.push({ image: put(1024, 768), width: 1024, height: 768 });
+                    }
+                    return resolve('', JSON.stringify({ images: images }));
                 }
                 case 'release':
                     delete blobs[args.image];

@@ -1,6 +1,6 @@
 module Photos exposing
     ( PhotoHandle, handleToInt
-    , pick, release
+    , pick, pickMultiple, release
     , bitmap, bitmapHandle
     )
 
@@ -55,7 +55,7 @@ straight into any blob consumer — render it with `Photos.bitmap`, or hand `han
 @docs PhotoHandle, handleToInt
 
 # Operations
-@docs pick, release
+@docs pick, pickMultiple, release
 
 # Display
 @docs bitmap, bitmapHandle
@@ -124,6 +124,19 @@ If the user dismisses the picker without choosing, the `Task` fails with
 pick : (Result NM.Error PhotoHandle -> msg) -> Cmd msg
 pick toMsg =
     NM.call "Photos" "pick" (Encode.object []) handleDecoder
+        |> Task.attempt toMsg
+
+
+{-| Open the multi-select system photo picker for a BATCH. Permissionless (the modern Android
+Photo Picker), lets the user choose many images, then decodes + downsamples + EXIF-rotates each.
+Resolves the list of `PhotoHandle`s, or a `Rejected` (code "cancelled") if the user dismisses it.
+
+    Photos.pickMultiple BatchPicked
+
+-}
+pickMultiple : (Result NM.Error (List PhotoHandle) -> msg) -> Cmd msg
+pickMultiple toMsg =
+    NM.call "Photos" "pickMultiple" (Encode.object []) (Decode.field "images" (Decode.list handleDecoder))
         |> Task.attempt toMsg
 
 
