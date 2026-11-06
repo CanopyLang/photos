@@ -1,5 +1,18 @@
 # Changelog — canopy/photos
 
+## 2.0.0
+
+- `pick` and `pickMultiple` resolve with `Native.Blob.Image` (canopy/native 0.2.0), the image
+  handle every capability package shares (CONSOLIDATION W2-6).
+- Removed `PhotoHandle`, `handleToInt`, `release`, `bitmap` and `bitmapHandle`, and the host
+  modules' `release` method (Android and iOS); use `Native.Blob.release` / `Native.Blob.bitmap`.
+- Dropped the canopy/virtual-dom dependency; requires canopy/native 0.2.0+.
+
+**Migration:** `Photos.PhotoHandle` is now `Native.Blob.Image`. Replace `X.handleToInt h`
+with `Native.Blob.toInt h`, `X.release h toMsg` with `Task.attempt toMsg (Native.Blob.release h)`,
+`X.bitmap` / `X.bitmapHandle` with `Native.Blob.bitmap` / `Native.Blob.bitmapHandle`, and
+`Image.adopt` with `Native.Blob.adopt`.
+
 ## 1.0.0 (source recovered)
 
 - Added `Photos.pickMultiple : (Result NM.Error (List PhotoHandle) -> msg) -> Cmd msg` — the

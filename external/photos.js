@@ -2,7 +2,8 @@
 //
 // IMPORTANT: src/Photos.can does NOT `foreign import` this file. Every native call it makes
 // goes through `Native.Module` (canopy/native's external/native-module.js): the generic
-// __canopy_call ABI, module "Photos", methods pick/pickMultiple/release. The REAL work lives in the host
+// __canopy_call ABI, module "Photos", methods pick/pickMultiple (release is the host-resident
+// "Blob" module, Native.Blob.release). The REAL work lives in the host
 // module:
 //   • Android: com.canopyhost.modules.PhotosModule  (Photo Picker via an ActivityResultLauncher
 //              registered in MainActivity; on result, decode the content:// uri downsampled
@@ -24,7 +25,6 @@
 //   pickMultiple args {}          -> {images:[{image:<handle>, width, height}, …]}  (batch;
 //                                     each entry decoded like `pick`, refcount 1 each)
 //                                  -> err {code:"cancelled"}            (dismissed / empty selection)
-//   release  args {image:<handle>} -> null
 // Binary NEVER appears here: only int handles + JSON. A handle names a Blob in the native
 // BlobRegistry (canopy/native host/shared/cpp/CanopyBlobs.h). The result shape is the FIXED
 // producer shape {image,width,height} — identical to canopy/image's decode, so a picked photo
@@ -32,7 +32,7 @@
 
 // ----------------------------------------------------------------------------
 // Node test-harness mock. Registers an in-memory "Photos" module on the same mock-native bus
-// the canopy/native harness installs, so Photos.pick/release resolve without a device. Pixels
+// the canopy/native harness installs, so Photos.pick/pickMultiple resolve without a device. Pixels
 // are faked as {w,h} records keyed by a fake handle; the shapes match the wire contract above
 // so the Canopy decoders are exercised for real.
 //
@@ -70,9 +70,6 @@ function _Photos_installMock(bus) {
                     }
                     return resolve('', JSON.stringify({ images: images }));
                 }
-                case 'release':
-                    delete blobs[args.image];
-                    return resolve('', 'null');
                 default:
                     return resolve(JSON.stringify({ code: 'module_not_found', message: 'Photos.' + method }), '');
             }
